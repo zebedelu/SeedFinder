@@ -430,25 +430,38 @@ int crackTargetsBuild(const int *types, int numTypes,
     return 0;
 }
 
-/* Keep the best maxResults hits. Replacing the current worst keeps the table
- * bounded; the record-minimum process keeps actual replacements few. */
+/* Keep the best maxResults hits. The table is kept as the top-N by ORDER
+ * TOTAL (score, seed): smaller is better. `worst`/`worstIdx` therefore have to
+ * track the MAXIMUM kept (the entry a better candidate evicts), not the
+ * minimum -- tracking the minimum made the condition below require a candidate
+ * better than the BEST one and then overwrite it, so a full table froze on the
+ * first maxResults survivors (14.490 survivors in a 2M window expose it).
+ *
+ * O desempate por seed tambem e' obrigatorio: com tolerancia > 0 existe uma
+ * massa de candidatos empatados e, sem ordem total, quem fica depende da ordem
+ * de chegada em cada thread. Com a ordem total, a uniao das tabelas por worker
+ * contem o top-N global, e o corte final e' o mesmo para qualquer numThreads. */
 void crackInsert(CrackWorker *w, uint64_t seed, int64_t score)
 {
     if (w->hitCount < w->maxResults) {
         w->hits[w->hitCount].seed = seed;
         w->hits[w->hitCount].score = score;
         w->hitCount++;
-    } else if (score < w->worst) {
+    } else if (score < w->worst ||
+               (score == w->worst && seed < w->worstSeed)) {
         w->hits[w->worstIdx].seed = seed;
         w->hits[w->worstIdx].score = score;
     } else {
         return;
     }
-    w->worst = INT64_MAX;
+    w->worst = INT64_MIN;
+    w->worstSeed = 0;
     w->worstIdx = -1;
     for (int i = 0; i < w->hitCount; i++) {
-        if (w->hits[i].score < w->worst) {
+        if (w->hits[i].score > w->worst ||
+            (w->hits[i].score == w->worst && w->hits[i].seed > w->worstSeed)) {
             w->worst = w->hits[i].score;
+            w->worstSeed = w->hits[i].seed;
             w->worstIdx = i;
         }
     }
@@ -538,7 +551,7 @@ int crackSweepRanked(const CrackTarget *targets, int nTargets,
         w->stop = &stop;
         w->hits = hits + (size_t)i * maxResults;
         w->hitCount = 0;
-        w->worst = INT64_MAX;
+        w->worst = INT64_MIN;
         w->worstIdx = -1;
         w->checked = 0;
         if (numThreads == 1)
@@ -564,11 +577,17 @@ int crackSweepRanked(const CrackTarget *targets, int nTargets,
         for (int j = 0; j < workers[i].hitCount; j++)
             all[c++] = workers[i].hits[j];
 
-    /* Insertion sort ascending by score (c is small). */
+    /* Insertion sort ascending by (score, seed): a ordem total, e nao so' o
+     * score, e' o que faz o corte em maxResults abaixo ser o mesmo para
+     * qualquer numThreads (ver crackInsert). c <= numThreads*maxResults. */
     for (int i = 1; i < c; i++) {
         CrackHit key = all[i];
         int j = i - 1;
-        while (j >= 0 && all[j].score > key.score) { all[j + 1] = all[j]; j--; }
+        while (j >= 0 && (all[j].score > key.score ||
+                          (all[j].score == key.score && all[j].seed > key.seed))) {
+            all[j + 1] = all[j];
+            j--;
+        }
         all[j + 1] = key;
     }
     if (c > maxResults)

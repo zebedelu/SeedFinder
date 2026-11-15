@@ -35,7 +35,8 @@ typedef struct {
     volatile int      *stop;
     CrackHit          *hits;       /* thread-local top-N (cap maxResults) */
     int                hitCount;
-    int64_t            worst;
+    int64_t            worst;      /* MAIOR score mantido (pior pela ordem total) */
+    uint64_t           worstSeed;  /* desempate: maior seed entre os empatados */
     int                worstIdx;
     uint64_t           checked;
 } CrackWorker;

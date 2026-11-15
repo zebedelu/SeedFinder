@@ -392,7 +392,10 @@ SEEDFINDER_API char *seedfinder_crack(
         const int *src = m + (size_t)i * (size_t)n * 2;
         for (int k = 0; k < n * 2; k++) kmrow[k] = src[k];
         int j = i - 1;
-        while (j >= 0 && all[j].score > key.score) {
+        /* (score, seed), o mesmo desempate usado no corte de crack_mt.c: a
+         * ordem que o usuario ve nao pode depender da ordem de chegada. */
+        while (j >= 0 && (all[j].score > key.score ||
+                          (all[j].score == key.score && all[j].seed > key.seed))) {
             all[j + 1] = all[j];
             for (int k = 0; k < n * 2; k++)
                 m[(size_t)(j + 1) * n * 2 + k] = m[(size_t)j * n * 2 + k];
