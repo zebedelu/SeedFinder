@@ -47,6 +47,31 @@ static int compareByDistance(const void *a, const void *b)
     return 0;
 }
 
+/* Mantem os `cap` melhores resultados, recalculando o pior em O(cap) so quando
+ * um candidato entra — mesmo padrao de `crackInsert`. */
+static void offerBest(FoundStructure *best, int *n, int cap, int *worstIdx,
+                      double *worst, const FoundStructure *cand)
+{
+    if (cap <= 0)
+        return;
+    if (*n < cap) {
+        best[(*n)++] = *cand;
+        if (*n < cap)
+            return;
+    } else if (cand->distance >= *worst) {
+        return;
+    } else {
+        best[*worstIdx] = *cand;
+    }
+    *worst = -1.0;
+    for (int i = 0; i < *n; i++) {
+        if (best[i].distance > *worst) {
+            *worst = best[i].distance;
+            *worstIdx = i;
+        }
+    }
+}
+
 /* Bioma na celula da PROPRIa estrutura (checagem Bedrock): centro do chunk em
  * unidades de 4 blocos, no topo do mundo. x,z sao a posicao em blocos
  * (chunk*16+8), entao equivale a x>>2. */
@@ -82,6 +107,59 @@ SEEDFINDER_API const char *seedfinder_status(void)
 #define SCAN_EDITION_BEDROCK 0
 #define SCAN_EDITION_JAVA    1
 
+/* Estado de um tipo durante a varredura; evita duplicar o corpo da regiao. */
+typedef struct {
+    Generator *g;
+    int structType;
+    int edition;
+    int mc;
+    uint64_t seed;
+    int playerChunkX, playerChunkZ;
+    int radius;
+    int cap;
+    FoundStructure *results;
+    int *count;
+    int *worstIdx;
+    double *worst;
+} ScanCtx;
+
+/* Uma regiao de placement: posicao -> distancia -> gate -> melhor conjunto. */
+static void scanRegion(ScanCtx *c, int regX, int regZ)
+{
+    Pos pos;
+    int hasPos = (c->edition == SCAN_EDITION_JAVA)
+        ? getStructurePos(c->structType, c->mc, c->seed, regX, regZ, &pos)
+        : getBedrockStructurePos(c->structType, c->mc, c->seed, regX, regZ, &pos);
+    if (!hasPos)
+        return;
+
+    int dx = pos.x / 16 - c->playerChunkX;
+    int dz = pos.z / 16 - c->playerChunkZ;
+    double distance = sqrt((double)(dx * dx + dz * dz));
+
+    if (distance > c->radius)
+        return;
+
+    /* Gate de bioma: Java usa o gate nativo do cubiomes; Bedrock usa o gate de
+     * dois estagios (celula propria). Depois do teste de distancia: candidato
+     * fora do circulo nao precisa de amostra de bioma. */
+    int viable = (c->edition == SCAN_EDITION_JAVA)
+        ? isViableStructurePos(c->structType, c->g, pos.x, pos.z, 0)
+        : structureIsViable(c->structType, c->g, pos.x, pos.z);
+    if (!viable)
+        return;
+
+    const char *name = struct2str(c->structType);
+    if (!name) name = "unknown";
+
+    FoundStructure cand;
+    cand.name = name;
+    cand.x = pos.x;
+    cand.z = pos.z;
+    cand.distance = distance;
+    offerBest(c->results, c->count, c->cap, c->worstIdx, c->worst, &cand);
+}
+
 /* Loop de scan compartilhado pelas duas edicoes. A diferenca sao exatamente
  * 4 pontos selecionados por `edition`: generator, config, placer e gate de
  * bioma. mcLabel (so Java): rotulo futuro de versao, ex. "1.18" - NULL,
@@ -107,10 +185,16 @@ static char *scan_impl(
     int playerChunkX = (int)floor(playerX / 16.0);
     int playerChunkZ = (int)floor(playerZ / 16.0);
 
-    /* Collect results */
-    FoundStructure *results = NULL;
+    /* Collect results: mantem apenas os melhores `maxResults` por distancia. */
+    int cap = maxResults > 0 ? maxResults : 0;
+    FoundStructure *results = cap > 0
+        ? (FoundStructure *)malloc((size_t)cap * sizeof(FoundStructure))
+        : NULL;
+    if (!results)
+        cap = 0;   /* ABI sem canal de erro: degrada para lista vazia, como antes */
     int resultCount = 0;
-    int resultCapacity = 0;
+    int worstIdx = 0;
+    double worstKept = -1.0;
 
     for (int ti = 0; ti < numTypes; ti++) {
         int structType = types[ti];
@@ -123,59 +207,74 @@ static char *scan_impl(
             continue;
 
         int regionSize = sconf.regionSize;
+        /* Padding de 1 regiao: absorve o truncamento de pos.x/16 em coordenadas
+         * negativas e cobre a borda do circulo. Nao remover sem antes corrigir
+         * aquela divisao. */
         int regionMinX = floorDiv(playerChunkX - radius, regionSize) - 1;
         int regionMaxX = floorDiv(playerChunkX + radius, regionSize) + 1;
         int regionMinZ = floorDiv(playerChunkZ - radius, regionSize) - 1;
         int regionMaxZ = floorDiv(playerChunkZ + radius, regionSize) + 1;
 
-        for (int regX = regionMinX; regX <= regionMaxX; regX++) {
-            for (int regZ = regionMinZ; regZ <= regionMaxZ; regZ++) {
-                Pos pos;
-                int hasPos = (edition == SCAN_EDITION_JAVA)
-                    ? getStructurePos(structType, mc, seed, regX, regZ, &pos)
-                    : getBedrockStructurePos(structType, mc, seed, regX, regZ, &pos);
-                if (!hasPos)
-                    continue;
+        ScanCtx ctx;
+        ctx.g = &g;
+        ctx.structType = structType;
+        ctx.edition = edition;
+        ctx.mc = mc;
+        ctx.seed = seed;
+        ctx.playerChunkX = playerChunkX;
+        ctx.playerChunkZ = playerChunkZ;
+        ctx.radius = radius;
+        ctx.cap = cap;
+        ctx.results = results;
+        ctx.count = &resultCount;
+        ctx.worstIdx = &worstIdx;
+        ctx.worst = &worstKept;
 
-                /* Gate de bioma: Java usa o gate nativo do cubiomes;
-                 * Bedrock usa o gate de dois estagios (celula propria). */
-                int viable = (edition == SCAN_EDITION_JAVA)
-                    ? isViableStructurePos(structType, &g, pos.x, pos.z, 0)
-                    : structureIsViable(structType, &g, pos.x, pos.z);
-                if (!viable)
-                    continue;
+        int cx = floorDiv(playerChunkX, regionSize);
+        int cz = floorDiv(playerChunkZ, regionSize);
+        int kx = (cx - regionMinX) > (regionMaxX - cx) ? (cx - regionMinX) : (regionMaxX - cx);
+        int kz = (cz - regionMinZ) > (regionMaxZ - cz) ? (cz - regionMinZ) : (regionMaxZ - cz);
+        int maxK = kx > kz ? kx : kz;
 
-                int dx = pos.x / 16 - playerChunkX;
-                int dz = pos.z / 16 - playerChunkZ;
-                double distance = sqrt((double)(dx * dx + dz * dz));
+        /* Aneis em volta da regiao do jogador, sem alocacao proporcional a area
+         * (regionSize 1 existe: mineshaft). A distancia minima de um anel cresce
+         * com k, entao ao terminar um anel a varredura pode parar quando nenhum
+         * anel pendente puder bater o pior resultado mantido. Premissa:
+         * chunkRange <= regionSize em toda config, ou seja a estrutura sempre cai
+         * no retangulo da regiao (ver finders.c / Bfinders.c). Se um tipo passar
+         * a deslocar a posicao para fora do retangulo, este corte deixa de ser
+         * seguro. O -2 absorve o truncamento de pos.x/16 em coordenada negativa,
+         * que move o chunk reportado em no maximo 1 por eixo. */
+        for (int k = 0; k <= maxK; k++) {
+            double bound = k == 0 ? -2.0 : (double)(k - 1) * regionSize - 1.0;
+            if (cap > 0 && resultCount == cap && bound > worstKept)
+                break;
 
-                if (distance > radius)
-                    continue;
+            int xL = cx - k, xR = cx + k;
+            int zT = cz - k, zB = cz + k;
+            int z0 = zT < regionMinZ ? regionMinZ : zT;
+            int z1 = zB > regionMaxZ ? regionMaxZ : zB;
+            int x0 = (xL + 1) < regionMinX ? regionMinX : (xL + 1);
+            int x1 = (xR - 1) > regionMaxX ? regionMaxX : (xR - 1);
 
-                const char *name = struct2str(structType);
-                if (!name) name = "unknown";
-
-                if (resultCount >= resultCapacity) {
-                    resultCapacity = resultCapacity == 0 ? 64 : resultCapacity * 2;
-                    results = (FoundStructure *)realloc(results, resultCapacity * sizeof(FoundStructure));
-                }
-
-                results[resultCount].name = name;
-                results[resultCount].x = pos.x;
-                results[resultCount].z = pos.z;
-                results[resultCount].distance = distance;
-                resultCount++;
-            }
+            if (xL >= regionMinX)
+                for (int rz = z0; rz <= z1; rz++)
+                    scanRegion(&ctx, xL, rz);
+            if (k > 0 && xR <= regionMaxX)
+                for (int rz = z0; rz <= z1; rz++)
+                    scanRegion(&ctx, xR, rz);
+            if (zT >= regionMinZ)
+                for (int rx = x0; rx <= x1; rx++)
+                    scanRegion(&ctx, rx, zT);
+            if (k > 0 && zB <= regionMaxZ)
+                for (int rx = x0; rx <= x1; rx++)
+                    scanRegion(&ctx, rx, zB);
         }
     }
 
     /* Sort by distance */
     if (resultCount > 1)
         qsort(results, resultCount, sizeof(FoundStructure), compareByDistance);
-
-    /* Cap results */
-    if (resultCount > maxResults)
-        resultCount = maxResults;
 
     /* Build JSON string */
     /* Worst case: each entry ~80 chars, plus overhead */
