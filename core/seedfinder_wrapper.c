@@ -327,15 +327,29 @@ SEEDFINDER_API void seedfinder_free_result(char *result)
 
 /* ---- Mapa de biomas (WASM) ---------------------------------------------- */
 
-/* Grade de biomas do Overworld em MC_NEWEST (biomas idênticos Java/Bedrock;
- * só as estruturas diferem). Preenche out[0 .. sx*sz) row-major
- * (out[j*sx + i]); cada célula cobre `scale` blocos a partir de
- * (x0 + i*scale, z0 + j*scale).
+/* Resolve o rótulo de versão dos exports de bioma, igual a scan_impl sem o
+ * teste de edição: o mapa vale para as duas (biomas idênticos). NULL, vazio
+ * ou inválido => MC_NEWEST. */
+static int mcFromLabel(const char *mcLabel)
+{
+    int mc = MC_NEWEST;
+    if (mcLabel && mcLabel[0]) {
+        int parsed = str2mc(mcLabel);
+        if (parsed != MC_UNDEF)
+            mc = parsed;
+    }
+    return mc;
+}
+
+/* Grade de biomas do Overworld. Sem mcLabel, MC_NEWEST. Preenche
+ * out[0 .. sx*sz) row-major (out[j*sx + i]); cada célula cobre `scale` blocos
+ * a partir de (x0 + i*scale, z0 + j*scale).
  *  x0,z0: canto NO em BLOCOS, múltiplos de scale
  *  scale: 4 | 16 | 64 | 256   y: altura em unidades 1:4 (79 = 319>>2)
+ *  mcLabel: versão do jogo, ex. "1.18" — NULL/vazio/inválido => MC_NEWEST
  * Retorna 0 ok, -1 args inválidos, -2 alloc, -3 genBiomes. */
 SEEDFINDER_API int seedfinder_biome_grid(uint64_t seed, int x0, int z0,
-    int sx, int sz, int scale, int y, int *out)
+    int sx, int sz, int scale, int y, int *out, const char *mcLabel)
 {
     if (!out || sx <= 0 || sz <= 0 || sx > 4096 || sz > 4096)
         return -1;
@@ -347,7 +361,7 @@ SEEDFINDER_API int seedfinder_biome_grid(uint64_t seed, int x0, int z0,
         return -1;
 
     Generator g;
-    setupGenerator(&g, MC_NEWEST, 0);
+    setupGenerator(&g, mcFromLabel(mcLabel), 0);
     applySeed(&g, DIM_OVERWORLD, seed);
 
     Range r = { scale, x0 / scale, z0 / scale, sx, sz, y, 1 };
@@ -397,15 +411,24 @@ SEEDFINDER_API char *seedfinder_biome_palette(void)
  * idêntico ao da grade — só não gera as células que ninguém pediu.
  *  y: altura em unidades 1:4 (use 79).
  *  out: buffer do chamador com n ints.
- * Retorna 0 ok, -1 args inválidos. */
+ *  mcLabel: versão do jogo, ex. "1.18" — NULL/vazio/inválido => MC_NEWEST
+ * Retorna 0 ok, -1 args inválidos (inclui versão anterior a 1.18). */
 SEEDFINDER_API int seedfinder_biome_samples(uint64_t seed,
-    const int *xBlocks, const int *zBlocks, int n, int y, int *out)
+    const int *xBlocks, const int *zBlocks, int n, int y, int *out,
+    const char *mcLabel)
 {
     if (!xBlocks || !zBlocks || !out || n <= 0 || n > 1000000)
         return -1;
 
+    int mc = mcFromLabel(mcLabel);
+    /* sampleBiomeNoise lê g.bn, que só existe de 1.18 em diante (antes disso o
+     * cubiomes usa a pilha de layers e nem inicializa bn) — chamar sem a
+     * guarda estoura a leitura. Grade acima não tem esse limite. */
+    if (mc < MC_1_18)
+        return -1;
+
     Generator g;
-    setupGenerator(&g, MC_NEWEST, 0);
+    setupGenerator(&g, mc, 0);
     applySeed(&g, DIM_OVERWORLD, seed);
 
     for (int i = 0; i < n; i++)

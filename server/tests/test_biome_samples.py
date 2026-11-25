@@ -17,16 +17,17 @@ lib = ctypes.CDLL(path)
 samples = lib.seedfinder_biome_samples
 samples.argtypes = [ctypes.c_uint64, ctypes.POINTER(ctypes.c_int),
                     ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
-                    ctypes.POINTER(ctypes.c_int)]
+                    ctypes.POINTER(ctypes.c_int), ctypes.c_char_p]
 samples.restype = ctypes.c_int
 grid = lib.seedfinder_biome_grid
-grid.argtypes = [ctypes.c_uint64] + [ctypes.c_int] * 6 + [ctypes.POINTER(ctypes.c_int)]
+grid.argtypes = [ctypes.c_uint64] + [ctypes.c_int] * 6 + [ctypes.POINTER(ctypes.c_int),
+                  ctypes.c_char_p]
 grid.restype = ctypes.c_int
 
 
 def grid_cells(seed, x0, z0, n, scale=4):
     buf = (ctypes.c_int * (n * n))()
-    assert grid(seed, x0, z0, n, n, scale, 79, buf) == 0
+    assert grid(seed, x0, z0, n, n, scale, 79, buf, None) == 0
     return list(buf)
 
 
@@ -35,7 +36,7 @@ def points(seed, coords):
     cx = (ctypes.c_int * n)(*[c[0] for c in coords])
     cz = (ctypes.c_int * n)(*[c[1] for c in coords])
     out = (ctypes.c_int * n)()
-    assert samples(seed, cx, cz, n, 79, out) == 0
+    assert samples(seed, cx, cz, n, 79, out, None) == 0
     return list(out)
 
 
@@ -55,14 +56,16 @@ got = points(8675309, pts)
 for (x, z), want in zip(pts, got):
     cell = (x // 4, z // 4)
     one = (ctypes.c_int * 1)()
-    assert grid(8675309, cell[0] * 4, cell[1] * 4, 1, 1, 4, 79, one) == 0
+    assert grid(8675309, cell[0] * 4, cell[1] * 4, 1, 1, 4, 79, one, None) == 0
     assert one[0] == want, ((x, z), one[0], want)
 
 # 3) guardas
 one = (ctypes.c_int * 1)()
-assert samples(1, None, None, 1, 79, one) == -1
-assert samples(1, (ctypes.c_int * 1)(0), (ctypes.c_int * 1)(0), 0, 79, one) == -1
-assert samples(1, (ctypes.c_int * 1)(0), (ctypes.c_int * 1)(0), 1000001, 79, one) == -1
+assert samples(1, None, None, 1, 79, one, None) == -1
+assert samples(1, (ctypes.c_int * 1)(0), (ctypes.c_int * 1)(0), 0, 79, one, None) == -1
+assert samples(1, (ctypes.c_int * 1)(0), (ctypes.c_int * 1)(0), 1000001, 79, one, None) == -1
+# amostragem esparsa usa sampleBiomeNoise: só 1.18+ (antes disso só a grade)
+assert samples(1, (ctypes.c_int * 1)(0), (ctypes.c_int * 1)(0), 1, 79, one, b"1.13") == -1
 
 # 4) determinismo
 assert points(42, pts[:50]) == points(42, pts[:50])
