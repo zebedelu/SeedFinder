@@ -54,6 +54,31 @@ _CRACK64_ARGTYPES = [
     ctypes.c_int,                    # number of threads
 ]
 
+# Grade de biomas (mapa) — mesma ABI de core/seedfinder_wrapper.c.
+# `out` é buffer do chamador, row-major.
+_BIOME_GRID_ARGTYPES = [
+    ctypes.c_uint64,                  # seed
+    ctypes.c_int,                     # x0 (blocos, alinhado ao scale)
+    ctypes.c_int,                     # z0
+    ctypes.c_int,                     # sx (células)
+    ctypes.c_int,                     # sz
+    ctypes.c_int,                     # scale
+    ctypes.c_int,                     # y em unidades 1:4 (79)
+    ctypes.POINTER(ctypes.c_int),     # out[sx*sz]
+    ctypes.c_char_p,                  # rótulo de versão (NULL = mais recente)
+]
+
+# Amostragem esparsa de biomas — um ID por ponto, buffer do chamador.
+_BIOME_SAMPLES_ARGTYPES = [
+    ctypes.c_uint64,                  # seed
+    ctypes.POINTER(ctypes.c_int),     # x em blocos
+    ctypes.POINTER(ctypes.c_int),     # z em blocos
+    ctypes.c_int,                     # n
+    ctypes.c_int,                     # y em unidades 1:4 (79)
+    ctypes.POINTER(ctypes.c_int),     # out[n]
+    ctypes.c_char_p,                  # rótulo de versão (NULL = mais recente)
+]
+
 
 def _bind(handle) -> None:
     """Attach argvtypes/restypes to a freshly loaded CDLL handle."""
@@ -91,6 +116,18 @@ def _bind(handle) -> None:
     if hasattr(handle, "seedfinder_scan_java"):
         handle.seedfinder_scan_java.argtypes = _JAVA_SCAN_ARGTYPES
         handle.seedfinder_scan_java.restype = ctypes.c_void_p
+    # Mapa de biomas: lib sem os exports é um estado válido — /GetBiomes
+    # responde 503 em vez de matar o import.
+    if hasattr(handle, "seedfinder_biome_grid"):
+        handle.seedfinder_biome_grid.argtypes = _BIOME_GRID_ARGTYPES
+        handle.seedfinder_biome_grid.restype = ctypes.c_int
+    if hasattr(handle, "seedfinder_biome_palette"):
+        handle.seedfinder_biome_palette.argtypes = []
+        handle.seedfinder_biome_palette.restype = ctypes.c_void_p
+    # Opcional: lib sem este export usa o caminho de grade (retrocompatível).
+    if hasattr(handle, "seedfinder_biome_samples"):
+        handle.seedfinder_biome_samples.argtypes = _BIOME_SAMPLES_ARGTYPES
+        handle.seedfinder_biome_samples.restype = ctypes.c_int
 
 
 def _candidates() -> list[str]:

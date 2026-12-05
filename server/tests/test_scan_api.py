@@ -172,10 +172,12 @@ def test_post_malformed_bodies():
     r = client.post("/scan", data="not json",
                     content_type="application/json")
     assert r.status_code == 400, r.status_code
-    # form-encoded non-empty body -> 400 (POST is JSON-body only)
-    r = client.post("/scan", data="seed=1",
+    # form-encoded body -> accepted, same keys as the query string
+    r = client.post("/scan", data="seed=31415&x=0&z=0&radius=100&max=50&types=5,8,9",
                     content_type="application/x-www-form-urlencoded")
-    assert r.status_code == 400, r.status_code
+    assert r.status_code == 200, r.status_code
+    assert r.get_json() == get("/scan", **BASE).get_json(), (
+        "form POST must match the GET response")
 
     # empty/absent body -> defaults, 200
     r = client.post("/scan")

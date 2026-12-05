@@ -1,15 +1,24 @@
-"""API blueprint — /status health check and /scan structure search.
+"""API blueprint — /status health check and structure search.
 
-Scan routes (GET query string, or POST with a JSON object body):
-  /scan          edition from the `mc` param (default bedrock,
-                 first-letter rule: j… -> java, b… -> bedrock)
-  /scan/java     Java fixed (path wins; `mc` silently ignored)
-  /scan/bedrock  Bedrock fixed
+Scan routes (GET query string, or POST with a JSON object / form body):
+  /GetStructures  public name, same handler as /scan
+  /scan           original codename, kept working
+  /GetStructures/java, /GetStructures/bedrock
+  /scan/java, /scan/bedrock
+                  edition fixed by the path (`mc` silently ignored)
 
-`mc` picks the edition, never the game version. The name is deliberately
-short so a future game-version param (`version`, e.g. "1.21") can land
-without colliding with it.
+`mc` picks the edition (default bedrock, first-letter rule: j… -> java,
+b… -> bedrock). `version` is the Java game-version label (allowlist below);
+it is ignored on Bedrock, matching the hosted API.
 """
+
+# Rótulos de versão aceitos em `version` (só Java). Lista fechada: fora dela é
+# 400, nunca uma queda silenciosa para MC_NEWEST. O motor também aceita versões
+# fora desta lista, mas a API não promete nenhuma.
+VERSIONS = (
+    "1.21 WD", "1.21.3", "1.20", "1.19.4", "1.19.2", "1.18", "1.17",
+    "1.15", "1.14", "1.13",
+)
 
 import ctypes
 import json
@@ -51,10 +60,10 @@ def status():
 
 
 def _param_source():
-    """GET reads the query string; POST reads only the JSON body.
+    """GET reads the query string; POST reads a JSON object or form data.
 
-    Same keys either way. A non-empty body that is not a JSON object
-    raises ValueError -> 400. Empty/absent body -> all defaults.
+    Same keys either way. A non-empty body that is neither a JSON object
+    nor a form raises ValueError -> 400. Empty/absent body -> all defaults.
     """
     if request.method != "POST":
         return request.args
@@ -62,10 +71,12 @@ def _param_source():
     if not raw:
         return {}
     body = request.get_json(silent=True, force=True)
-    if not isinstance(body, dict):
-        raise ValueError("POST body must be a JSON object with the same "
-                         "keys as the query string")
-    return body
+    if isinstance(body, dict):
+        return body
+    if request.form:
+        return request.form
+    raise ValueError("POST body must be a JSON object or form data with the "
+                     "same keys as the query string")
 
 
 def _scan(fixed_edition):
@@ -128,11 +139,37 @@ def _scan(fixed_edition):
         seed = _arg("seed", 0, int) & 0xFFFFFFFFFFFFFFFF
         player_x = _arg("x", 0.0, float)
         player_z = _arg("z", 0.0, float)
-        radius = min(_arg("radius", 100, int), 1000)
-        max_results = min(_arg("max", 20, int), 1000)
+        radius = _arg("radius", 100, int)
+        max_results = _arg("max", 20, int)
     except ValueError as e:
         return jsonify({"error": f"Invalid parameter: {e}",
                         "missing_or_invalid": missing}), 400
+
+    # Negativos são 400, como na API hospedada; acima do teto é clamp.
+    if radius < 0:
+        return jsonify({"error": "radius must be at least 0",
+                        "missing_or_invalid": missing + ["radius"]}), 400
+    if max_results < 0:
+        return jsonify({"error": "max must be at least 0",
+                        "missing_or_invalid": missing + ["max"]}), 400
+    radius = min(radius, 1000)
+    max_results = min(max_results, 1000)
+
+    # `version` é rótulo de jogo, e só existe no Java. No Bedrock é ignorado
+    # (mesma regra da API hospedada: nada de 400 por um campo irrelevante).
+    version = None
+    if edition == "java":
+        raw_version = source.get("version", "")
+        if raw_version not in (None, ""):
+            raw_version = str(raw_version)
+            if raw_version not in VERSIONS:
+                return jsonify({
+                    "error": ("Invalid parameter: invalid value for "
+                              f"'version': {raw_version!r} (must be one of "
+                              + ", ".join(VERSIONS) + ")"),
+                    "missing_or_invalid": missing + ["version"],
+                }), 400
+            version = raw_version
 
     # Surface missing args but still serve a result.
     types_raw = source.get("types", "5")
@@ -183,7 +220,9 @@ def _scan(fixed_edition):
                     "missing_or_invalid": missing,
                     "results": [],
                 }), 503
-            raw_ptr = fn(*args, None)  # mcLabel -> MC_NEWEST (future game-version param)
+            # mcLabel: rótulo da allowlist; None -> MC_NEWEST
+            label = ctypes.c_char_p(version.encode()) if version else None
+            raw_ptr = fn(*args, label)
         else:
             raw_ptr = native.lib.seedfinder_scan(*args)
     except Exception as e:
@@ -208,19 +247,30 @@ def _scan(fixed_edition):
     except json.JSONDecodeError as e:
         return jsonify({"error": f"Invalid JSON from C: {e}"}), 500
 
+    # O motor reporta 23/24 no canto do chunk; o +8 alinha ao centro, igual à
+    # API hospedada e ao WASM (static/wasm/crack.worker.js). As demais
+    # estruturas variam por edição e ficam como o motor reporta.
+    for s in result.get("results", []):
+        if (s.get("name") or "").lower() in ("trial_chambers", "trail_ruins"):
+            s["x"] += 8
+            s["z"] += 8
+
     return _ok(result)
 
 
 @api_bp.route("/scan", methods=["GET", "POST"])
+@api_bp.route("/GetStructures", methods=["GET", "POST"])
 def scan():
     return _scan(None)
 
 
 @api_bp.route("/scan/java", methods=["GET", "POST"])
+@api_bp.route("/GetStructures/java", methods=["GET", "POST"])
 def scan_java():
     return _scan("java")
 
 
 @api_bp.route("/scan/bedrock", methods=["GET", "POST"])
+@api_bp.route("/GetStructures/bedrock", methods=["GET", "POST"])
 def scan_bedrock():
     return _scan("bedrock")
