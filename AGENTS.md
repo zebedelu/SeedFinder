@@ -1,5 +1,8 @@
 # AGENTS.md
 
+> For product, marketing, support, and audience guidance, read [`../PROJECT-MANUAL.md`](../PROJECT-MANUAL.md)
+> and [`../AUDIENCE.md`](../AUDIENCE.md).
+
 This file guides AI coding agents in this repository.
 
 ## What this project is
@@ -14,7 +17,7 @@ This repo builds the native libraries (`.dll` / `.so`). The `.so` is consumed by
 script/SeedFinder.lua  --HTTP-->  server/app/ (Flask, :7890)  --ctypes-->  core/ -> seedfinder_lib.{dll,so}  -->  cubiomes + Bfinders
 ```
 
-- `script/SeedFinder.lua` — the only Flarial Lua module. `STRUCTURE_TYPES` (string ↔ int ID) + `STRUCTURE_ICONS`. Empty **Server URL** field ⇒ hosted API (`https://www.mineseedfinder.com`); otherwise the typed URL (e.g. local `http://127.0.0.1:7890`). Install path in `script/INSTALL.txt`.
+- `script/SeedFinder.lua` — the only Flarial Lua module. `STRUCTURE_TYPES` (string ↔ int ID) + `STRUCTURE_ICONS`. Empty **Server URL** field ⇒ hosted API (`https://api.mineseedfinder.com`); otherwise the typed URL (e.g. local `http://127.0.0.1:7890`). Install path in `script/INSTALL.txt`.
 - `server/` — one Flask app package (`server/app/`) + `server/index.py` WSGI shim. The same code runs in every deployment.
 - `core/` — the C engine (see *Engine*).
 
@@ -75,7 +78,7 @@ curl "http://127.0.0.1:7890/scan?seed=8675309&x=0&z=0&radius=100&max=20&types=5,
 
 Files: `seedfinder_wrapper.c` (export surface + `scan_impl`), `viability.c` (Bedrock biome gate), `crack_mt.c` (shared Bedrock placement MT + SIMD), `crack64.c` (64-bit pipeline), `crack_java.c` (Java 48-bit + MITM dispatch), `crack_mitm.c` (Java MITM), `crack_auto.c` (auto-mode), `crack_simd.h`, `platform_threads.h`, `SeedFinderBridge.cpp/.h` (alternate C++ path).
 
-ctypes-bound exports (`server/app/native.py`): `seedfinder_scan`, `seedfinder_scan_java`, `seedfinder_free_result`, `seedfinder_status`, `seedfinder_crack`, `seedfinder_crack64_shim`, `seedfinder_crack_java`, `seedfinder_biome_grid`, `seedfinder_biome_palette`. WASM additionally exports `_seedfinder_crack_mitm`, `_seedfinder_crack_mitm_window`, `_seedfinder_crack_auto_{sweep,lift48,lift63}`.
+ctypes-bound in `server/app/native.py`: `seedfinder_scan`, `seedfinder_scan_java`, `seedfinder_free_result`, `seedfinder_status`, `seedfinder_crack`, `seedfinder_crack64_shim`, `seedfinder_crack_java`, `seedfinder_crack_mitm`, `seedfinder_biome_grid`, `seedfinder_biome_palette`, `seedfinder_biome_samples`. The private site (`mineseedfinder/app/native.py`) binds the biome trio too — the two copies are independent. WASM additionally exports `_seedfinder_crack_mitm`, `_seedfinder_crack_mitm_window`, `_seedfinder_crack_auto_{sweep,lift48,lift63}`.
 
 - `scan_impl(..., edition, mcLabel)` — one loop, **4 edition dispatch points**: `setupGenerator` mc, structure config (`getStructureConfig` vs `getBedrockStructureConfig`), placer (`getStructurePos` vs `getBedrockStructurePos`), biome gate (`isViableStructurePos` vs `structureIsViable`).
 - **Bedrock gate**: `structureIsViable` (wrapper) → own-cell check → `bedrockViableBiome` (`core/viability.c`, per-type table). Do **not** use cubiomes' Java-style `isViableStructurePos` alone as the Bedrock filter — it lets river/swamp/ocean through. (The old Outpost-only special case is gone; the own-cell check is now generalized.) Regression: `server/tests/test_scan_village_groundtruth.py` (seed 6666, radius 100, `types=5`).
@@ -92,17 +95,19 @@ ctypes-bound exports (`server/app/native.py`): `seedfinder_scan`, `seedfinder_sc
 - **Negative seeds**: the auto-mode `lift63` (`crack_auto.c`) sweeps `hi ∈ [0, 2^16)` (not `2^15`), so it covers the signed half (bit 63) and returns the complete Bedrock seed `-N` — a negative-seed world used to come back empty/partial. The 32-bit HTTP sweep still prints unsigned (`%llu`); the native `crack64` still clamps `endSeed` at `1<<63` (the site never hits it).
 - **Anchor block convention** (`anchor48Build`, `core/crack64.c`): the target chunk is `(block >> 4) - 1`, the same space as `javaChunk` (`(getStructurePos - 8) >> 4`). It accepts both the block a player reads (`/tp` = corner + 8) and the raw corner. The old `(block - 8) >> 4` was one chunk off for `/tp` blocks (true seed scored 4 instead of 0, tolerance 0 failed).
 - **Java** (`crack_java.c`): 48-bit cracker + dispatch to **MITM** (`crack_mitm.c`, Matthew Bolan `mjtb49` clean-room reimplementation) for `tolerance 0` + uniform non-power-of-2 structures; final confirmation by `javaCheckSeed` (zero false positives). `MAX_MAX_SECONDS_JAVA = 2400`. The tolerant full-range lift was **removed as unsound** — full-range `tolerance > 0` now returns an actionable error.
-- **Route** (`server/app/seedcracker.py`): `/seedcracker` + `/seedcracker/java` + `/seedcracker/bedrock`. Response is always a **JSON list** — item 0 is a header (`status` `ok`|`partial`|`error`, `checked`, `elapsed_ms`, `timed_out`, …), then `{seed, score, matches}` per candidate. Constraints: 4–24 structures, Mineshaft (15) rejected, tolerance 0–8 (default 6), `max` 500 (cap 2000), `max_seconds` default 30 (32-bit cap 120). 64-bit **auto-detects when `end > 2^32`** (**POST JSON only**; GET stays 32-bit). Each candidate carries `seed_str` (exact decimal — use it above 2^53). Local-only; the hosted site answers `"unavailable"`.
+- **Route** (`server/app/seedcracker.py`): `/seedcracker` + `/seedcracker/java` + `/seedcracker/bedrock`. Response is always a **JSON list** — item 0 is a header (`status` `ok`|`partial`|`error`, `checked`, `elapsed_ms`, `timed_out`, …), then `{seed, score, matches}` per candidate. Constraints: 4–24 structures, Mineshaft (15) rejected, tolerance 0–8 (default 6), `max` 500 (cap 2000), `max_seconds` default 30 (32-bit cap 120). 64-bit **auto-detects when `end > 2^32`** (**POST JSON only**; GET stays 32-bit). Each candidate carries `seed_str` (exact decimal — use it above 2^53). Local-only. The hosted site has no crack HTTP route — `/seedcracker` there is the browser-WASM console only.
 
 ## Server notes (server/app/)
 
-- `native.bootstrap_lib()` runs at **import time** (`__init__.py`) and is best-effort — never raises; a missing lib degrades (`/scan` → 503, `/status` → 500). `index.py main` → `native.load_lib` → `sys.exit(1)` on failure, so `start.bat` exits early. **Always rebuild with `start.bat`**, don't run `index.py` alone after a clean.
+- `native.bootstrap_lib()` runs at **import time** (`__init__.py`) and is best-effort — never raises; a missing lib degrades (`/GetStructures` → 503, `/status` → 500). `index.py main` → `native.load_lib` → `sys.exit(1)` on failure, so `start.bat` exits early. **Always rebuild with `start.bat`**, don't run `index.py` alone after a clean.
 - **Path gotcha**: `_candidates()` auto-discovery looks under `server/build_server/` (and `_MEIPASS` for the frozen exe), but `start.bat` builds the **repo-root** `build_server/` — dev relies on the explicit `--lib-path`.
-- `native.py` binds `seedfinder_scan_java` / `seedfinder_crack*` only `if hasattr` — a stale lib degrades (503 only when Java is requested) instead of killing the app at import.
-- Routes: `GET|POST /status` (alias `/health`), `GET|POST /scan`, `/scan/java`, `/scan/bedrock`; `GET|POST /seedcracker`, `/seedcracker/java`, `/seedcracker/bedrock`; `GET /` landing page (`pages.py`, inline HTML + copy-paste examples).
-- `mc` is the **edition**, not the game version: resolved by first letter (`j…`→java, `b…`→bedrock, absent→bedrock, anything else→400); the fixed `/scan/java` and `/scan/bedrock` paths ignore it. `version` is reserved for a future game-version param that wires into the C `mcLabel` (always `NULL` today) — don't add it without a task.
+- `native.py` binds `seedfinder_scan_java` / `seedfinder_crack*` / the biome trio only `if hasattr` — a stale lib degrades (503 only on the affected route) instead of killing the app at import.
+- Routes: `GET|POST /status` (alias `/health`), `GET|POST /GetStructures` (+ `/java`, `/bedrock`) with `/scan` aliases, `GET /GetBiomeAt`, `GET /GetBiomes`, `GET /` landing page (`pages.py`, inline HTML + copy-paste examples). **SeedCracker is not registered**: `server/app/seedcracker.py` stays on disk for the engine, but `__init__.py` neither imports nor registers its blueprint (v1.6.0). Its route tests register the blueprint themselves.
+- `mc` is the **edition**, not the game version: resolved by first letter (`j…`→java, `b…`→bedrock, absent→bedrock, anything else→400); the fixed `/GetStructures/java` and `/GetStructures/bedrock` paths ignore it. `version` is the Java game-version label (`VERSIONS` in `api.py`), passed to the C `mcLabel`; unknown values are 400 on Java and ignored on Bedrock, matching the hosted API.
+- `application/json` bodies and form bodies are both accepted on POST; anything else is a 400. `radius`/`max` below 0 are 400; above 1000 are clamped (local), the hosted copy clamps at 500.
+- Trail Ruins (23) and Trial Chambers (24) get a **+8 block** center offset in the route, because the engine reports the chunk corner. The hosted handler and the WASM worker do the same; keep the three in sync.
 - `APP_VERSION` in `console.py` must be bumped per release; the release tag `vX.Y.Z` must match. `console.py` prints an update **notice only** — the old auto-updater was removed (AV false-positive signal); don't re-add it.
-- The sibling `mineseedfinder` repo has an independent copy of the scan handler with env-configurable caps (`SEEDFINDER_MAX_RADIUS`/`SEEDFINDER_MAX_RESULTS`). The copies are independent — don't "sync" them without a task.
+- The sibling `mineseedfinder` repo has an independent copy of the scan handler and of `biomes.py` with env-configurable caps (`SEEDFINDER_MAX_RADIUS`/`SEEDFINDER_MAX_RESULTS`). The copies are independent — don't "sync" them without a task, but a behavior fix (like the +8 offset) has to be applied to both.
 
 ## WASM (browser build)
 
@@ -116,17 +121,14 @@ ctypes-bound exports (`server/app/native.py`): `seedfinder_scan`, `seedfinder_sc
 
 ### Python (`server/tests/`)
 
-11 assert-based scripts, run **directly** (no pytest/framework), plus `fixtures_crack64.json` (real Chunkbase field data for seed 4294972605). Most hardcode the Windows `build_server\seedfinder_lib.dll`; Flask-client tests force it via `native.load_lib(...)` **after** `create_app()` because the factory re-runs `bootstrap_lib()`.
+16 assert-based scripts, run **directly** (no pytest/framework), plus `fixtures_crack64.json` (real Chunkbase field data for seed 4294972605). All hardcode the Windows `build_server\seedfinder_lib.dll`; Flask-client tests force it via `native.load_lib(...)` **after** `create_app()` because the factory re-runs `bootstrap_lib()`.
 
-- `python server/tests/test_native_crack.py` — ctypes smoke of `seedfinder_crack`; recovers fixtures 8675309 / 31415.
-- `python server/tests/test_seedcracker.py` — Flask client: 400 gates, Mineshaft rejection, seed 8675309, object/list/GET/chunks forms.
-- `python server/tests/test_seedcracker_java.py` — Java routes, `mc` dispatch, mode64-on-java 400, tolerant-lift guard, MITM recovery.
-- `test_scan_api.py`, `test_scan64.py`, `test_scan_java_native.py`, `test_scan_village_groundtruth.py` (seed-6666 regression), `test_crack64_api.py`, `test_crack_auto.py`, `test_mitm_window.py`, `test_biome_grid.py`.
+Most `server/tests/test_*.py` carry their run command in the module docstring — `ls server/tests/test_*.py` is the index. `test_api_surface.py` holds the v1.6.0 contracts: `/GetStructures` alias parity, the `version` gate, biome routes and the Trail Ruins/Trial Chambers golden coordinates captured from the hosted API. The three SeedCracker route tests (`test_seedcracker*.py`, `test_crack64_api.py`) register the disabled blueprint themselves.
 - Opt-in (slow) paths: `SEEDFINDER_FULL_RANGE_TEST=1` (full-range 64-bit) and `SEEDFINDER_AUTO_E2E=1` (auto E2E).
 
 ### C harnesses (`core/test_*.c`)
 
-**Not built by any CMake target** — each is standalone with a compile-command comment header. Run manually: `test_mitm.c`, `test_mitm_world.c`, `test_crack_java.c`, `test_crack64.c` (parity vs cubiomes; `SEEDFINDER_FULL_RANGE_TEST=1` → `FULL_RANGE_OK`), `test_viability.c`, `test_invariants.c`, `test_java_tol.c`, `test_bridge.c` (needs the root tree + MinGW64 Lua; not run by `start.bat`).
+**Not built by any CMake target** — each is standalone with a compile-command comment header. Run manually. `test_crack64.c` is the parity check vs cubiomes (`SEEDFINDER_FULL_RANGE_TEST=1` → `FULL_RANGE_OK`); `test_bridge.c` needs the root tree + MinGW64 Lua and is not run by `start.bat`.
 
 ## Ground truth (tabela da verdade)
 
