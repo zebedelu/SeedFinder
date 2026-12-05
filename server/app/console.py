@@ -21,7 +21,7 @@ _DIM = "\x1b[90m"
 
 # Bump when cutting a release (tag vX.Y.Z must match). Compare against the
 # latest GitHub release; older exes just print a highlighted releases link.
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 _RELEASE_API = "https://api.github.com/repos/zebedelu/SeedFinder/releases/latest"
 _RELEASES_PAGE = "https://github.com/zebedelu/SeedFinder/releases"
 _UA = "SeedFinder.exe"
@@ -59,9 +59,9 @@ def print_banner(host: str, port: int, lib_path: str, lib_ok: bool) -> None:
     print(f"{_DIM}  {'─' * 58}{_RESET}")
     print(f"{_DIM}  version{_RESET}  v{APP_VERSION}")
     print(f"{_DIM}  engine{_RESET}  {lib_name}  "
-          f"{'(' + 'cubiomes + Bfinders + SeedCracker' + ')' if lib_ok else _YELLOW + 'failed to load!' + _RESET}")
+          f"{'(' + 'cubiomes + Bfinders' + ')' if lib_ok else _YELLOW + 'failed to load!' + _RESET}")
     print()
-    print(f"{_DIM}  api    {_RESET}  {_CYAN}http://{host}:{port}{_RESET}    {_DIM}/status · /scan · /seedcracker{_RESET}")
+    print(f"{_DIM}  api    {_RESET}  {_CYAN}http://{host}:{port}{_RESET}    {_DIM}/status · /GetStructures · /GetBiomeAt · /GetBiomes{_RESET}")
     print(f"{_DIM}  quit   {_RESET}  Ctrl+C")
     print()
     if host not in ("127.0.0.1", "localhost"):

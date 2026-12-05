@@ -6,8 +6,8 @@ from flask_cors import CORS
 
 from . import native
 from .api import api_bp
+from .biomes import biomes_bp
 from .pages import pages_bp
-from .seedcracker import seedcracker_bp
 
 _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -19,8 +19,8 @@ def create_app() -> Flask:
     native.bootstrap_lib()
 
     app.register_blueprint(api_bp)
+    app.register_blueprint(biomes_bp)
     app.register_blueprint(pages_bp)
-    app.register_blueprint(seedcracker_bp)
 
     @app.errorhandler(404)
     def not_found(_):

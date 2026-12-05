@@ -7,8 +7,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from server.app import create_app  # noqa: E402
 from server.app import native  # noqa: E402
+from server.app.seedcracker import seedcracker_bp  # noqa: E402
 
 app = create_app()
+# The SeedCracker route is no longer registered by the factory (v1.6.0 removed
+# it from the server surface). Registering it here keeps the engine covered.
+app.register_blueprint(seedcracker_bp)
 
 # Force the local build. Must run AFTER create_app() because the factory
 # re-runs bootstrap_lib().

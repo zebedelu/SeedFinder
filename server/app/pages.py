@@ -1,6 +1,6 @@
 """Page blueprint — a single landing route.
 
-/  plain HTML landing page with SeedFinder/SeedCracker forms and copy-paste API examples.
+/  plain HTML landing page with /GetStructures and biome examples.
 """
 
 from flask import Blueprint, Response
@@ -338,7 +338,7 @@ _INDEX_HTML = """<!DOCTYPE html>
     <span class="marker gold"></span>
     Structure IDs
   </div>
-  <div class="section-desc">Reference of structure type IDs used by the <code>/scan</code> endpoint.</div>
+  <div class="section-desc">Reference of structure type IDs used by the <code>/GetStructures</code> endpoint (also served as <code>/scan</code>).</div>
   <table class="id-table">
     <tr><th>ID</th><th>Structure</th><th>ID</th><th>Structure</th><th>ID</th><th>Structure</th></tr>
     <tr><td><span class="id-num">1</span></td><td>Desert Pyramid</td><td><span class="id-num">7</span></td><td>Shipwreck</td><td><span class="id-num">13</span></td><td>Ancient City</td></tr>
@@ -354,12 +354,13 @@ _INDEX_HTML = """<!DOCTYPE html>
 <div class="section">
   <div class="section-title">
     <span class="marker gold"></span>
-    SeedFinder Scan
+    Structures — /GetStructures
   </div>
   <div class="section-desc">
-    Find structures around a position, on Bedrock or Java. This sends a <code>GET /scan</code> request with the parameters below.
+    Find structures around a position, on Bedrock or Java. <code>GET /GetStructures</code> (or its old name <code>/scan</code>) takes the parameters below.
     Add <code>"mc": "java"</code> to ask for <b>Java</b> structures; without it you get <code>bedrock</code>. Only the first letter counts (<code>j…</code>/<code>b…</code>), so <code>jova</code> works too.
-    The same parameters also go as a JSON body on <code>POST /scan</code>. <code>/scan/java</code> and <code>/scan/bedrock</code> fix the edition and ignore <code>mc</code>. <code>mc</code> means edition here, not game version; <code>version</code> is reserved for that. Java always targets the latest release.
+    The same parameters also go as a JSON or form body on <code>POST</code>. <code>/GetStructures/java</code> and <code>/GetStructures/bedrock</code> fix the edition and ignore <code>mc</code>. <code>mc</code> means edition here, not game version; <code>version</code> is the Java game-version label (1.13 up to 1.21 WD) and is ignored on Bedrock.
+    Locally <code>radius</code> and <code>max</code> go up to 1000 with no request limit; the hosted API stops at 500 per minute per IP.
   </div>
 
   <div class="playground">
@@ -388,7 +389,7 @@ _INDEX_HTML = """<!DOCTYPE html>
           <button type="button" class="copy-btn" data-copy-target="curl-scan">Copy</button>
         </span>
       </div>
-      <pre id="curl-scan">curl "http://127.0.0.1:7890/scan?seed=8675309&amp;x=0&amp;z=0&amp;radius=100&amp;max=20&amp;types=5,1,10&amp;mc=bedrock"</pre>
+      <pre id="curl-scan">curl "http://127.0.0.1:7890/GetStructures?seed=8675309&amp;x=0&amp;z=0&amp;radius=100&amp;max=20&amp;types=5,1,10&amp;mc=bedrock"</pre>
     </div>
     <div class="code-block">
       <div class="code-head">
@@ -398,7 +399,7 @@ _INDEX_HTML = """<!DOCTYPE html>
           <button type="button" class="copy-btn" data-copy-target="curl-scan-java">Copy</button>
         </span>
       </div>
-      <pre id="curl-scan-java">curl "http://127.0.0.1:7890/scan/java?seed=8675309&amp;x=0&amp;z=0&amp;radius=100&amp;max=20&amp;types=5,1,10"</pre>
+      <pre id="curl-scan-java">curl "http://127.0.0.1:7890/GetStructures/java?seed=8675309&amp;x=0&amp;z=0&amp;radius=100&amp;max=20&amp;types=5,1,10&amp;version=1.20"</pre>
     </div>
     <div class="code-block">
       <div class="code-head">
@@ -408,7 +409,7 @@ _INDEX_HTML = """<!DOCTYPE html>
           <button type="button" class="copy-btn" data-copy-target="curl-scan-bedrock">Copy</button>
         </span>
       </div>
-      <pre id="curl-scan-bedrock">curl "http://127.0.0.1:7890/scan/bedrock?seed=8675309&amp;x=0&amp;z=0&amp;radius=100&amp;max=20&amp;types=5,1,10"</pre>
+      <pre id="curl-scan-bedrock">curl "http://127.0.0.1:7890/GetStructures/bedrock?seed=8675309&amp;x=0&amp;z=0&amp;radius=100&amp;max=20&amp;types=5,1,10"</pre>
     </div>
     <div class="code-block">
       <div class="code-head">
@@ -418,7 +419,7 @@ _INDEX_HTML = """<!DOCTYPE html>
           <button type="button" class="copy-btn" data-copy-target="curl-scan-post">Copy</button>
         </span>
       </div>
-      <pre id="curl-scan-post">curl -X POST "http://127.0.0.1:7890/scan" \\
+      <pre id="curl-scan-post">curl -X POST "http://127.0.0.1:7890/GetStructures" \\
   -H "Content-Type: application/json" \\
   -d '{"seed": 8675309, "x": 0, "z": 0, "radius": 100, "max": 20, "types": "5,1,10", "mc": "java"}'</pre>
     </div>
@@ -432,7 +433,7 @@ _INDEX_HTML = """<!DOCTYPE html>
       </div>
       <pre id="py-scan"><span class="kw">import</span> requests
 
-url = <span class="str">"http://127.0.0.1:7890/scan"</span>
+url = <span class="str">"http://127.0.0.1:7890/GetStructures"</span>
 params = {<span class="str">"seed"</span>: 8675309, <span class="str">"x"</span>: 0, <span class="str">"z"</span>: 0, <span class="str">"radius"</span>: 100, <span class="str">"max"</span>: 20, <span class="str">"types"</span>: <span class="str">"5,1,10"</span>}
 data = requests.get(url, params=params).json()
 
@@ -442,54 +443,61 @@ data = requests.get(url, params=params).json()
   </div>
 </div>
 
-<!-- SeedCracker -->
+<!-- Biomes -->
 <div class="section">
   <div class="section-title">
     <span class="marker blue"></span>
-    SeedCracker
+    Biomes — /GetBiomeAt and /GetBiomes
   </div>
   <div class="section-desc">
-    Give it the coordinates of 4 or more structures and it searches for a world where those structures land exactly where you placed them. For now it works on Bedrock only; Java is a possibility down the road. Sends a <code>POST /seedcracker</code> request.
-  </div>
-
-  <div class="playground">
-    <textarea id="crack-payload" spellcheck="false">[
-  {"tolerance": 0, "max_seconds": 10, "end": 6000000},
-  {"type": 5, "x": 648, "z": -280},
-  {"type": 5, "x": 680, "z": 664},
-  {"type": 5, "x": -936, "z": 200},
-  {"type": 5, "x": 888, "z": -936},
-  {"type": 5, "x": -1288, "z": 264}
-]</textarea>
-    <div class="actions">
-      <button class="primary blue" id="crack-go">Search</button>
-      <button id="crack-clear">Clear</button>
-    </div>
-    <pre id="crack-out" hidden></pre>
+    Biome data is the same on Bedrock and Java, so there is no edition parameter; <code>version</code> works here too.
+    <code>GET /GetBiomeAt</code> answers one block as plain text, like <code>minecraft:plains</code>.
+    <code>GET /GetBiomes</code> answers a square grid: <code>size</code> samples per side (1-100), <code>scale</code> 4, 8 or 16 blocks apart, and <code>outputformat</code> either <code>text</code>, <code>json</code> or <code>image</code> (PNG, the default).
+    Text and JSON use one character per biome; the full character legend is in the <a href="https://www.mineseedfinder.com/documentation#biome-legend" target="_blank" rel="noopener">official documentation</a>.
   </div>
 
   <div class="code-examples">
     <div class="code-block">
       <div class="code-head">
-        <span class="label">Python (requests)</span>
+        <span class="label">curl - one block</span>
         <span class="copy-wrap">
           <span class="copy-msg" hidden>Copied!</span>
-          <button type="button" class="copy-btn" data-copy-target="py-crack">Copy</button>
+          <button type="button" class="copy-btn" data-copy-target="curl-biome-at">Copy</button>
         </span>
       </div>
-      <pre id="py-crack"><span class="kw">import</span> requests
-
-payload = [
-  {<span class="str">"tolerance"</span>: 6, <span class="str">"max_seconds"</span>: 10, <span class="str">"end"</span>: 6000000},
-  {<span class="str">"type"</span>: 5, <span class="str">"x"</span>: 648, <span class="str">"z"</span>: -280},
-  {<span class="str">"type"</span>: 5, <span class="str">"x"</span>: 680, <span class="str">"z"</span>: 664},
-  {<span class="str">"type"</span>: 5, <span class="str">"x"</span>: -936, <span class="str">"z"</span>: 200},
-  {<span class="str">"type"</span>: 5, <span class="str">"x"</span>: 888, <span class="str">"z"</span>: -936},
-  {<span class="str">"type"</span>: 5, <span class="str">"x"</span>: -1288, <span class="str">"z"</span>: 264},
-]
-data = requests.post(<span class="str">"http://127.0.0.1:7890/seedcracker"</span>, json=payload).json()
-print(data)</pre>
+      <pre id="curl-biome-at">curl "http://127.0.0.1:7890/GetBiomeAt?seed=31415&amp;x=0&amp;z=0"</pre>
     </div>
+    <div class="code-block">
+      <div class="code-head">
+        <span class="label">curl - text grid</span>
+        <span class="copy-wrap">
+          <span class="copy-msg" hidden>Copied!</span>
+          <button type="button" class="copy-btn" data-copy-target="curl-biomes-text">Copy</button>
+        </span>
+      </div>
+      <pre id="curl-biomes-text">curl "http://127.0.0.1:7890/GetBiomes?seed=31415&amp;x=0&amp;z=0&amp;size=8&amp;scale=16&amp;outputformat=text"</pre>
+    </div>
+    <div class="code-block">
+      <div class="code-head">
+        <span class="label">curl - PNG map</span>
+        <span class="copy-wrap">
+          <span class="copy-msg" hidden>Copied!</span>
+          <button type="button" class="copy-btn" data-copy-target="curl-biomes-png">Copy</button>
+        </span>
+      </div>
+      <pre id="curl-biomes-png">curl -o biomes.png "http://127.0.0.1:7890/GetBiomes?seed=31415&amp;x=0&amp;z=0&amp;size=32&amp;scale=16"</pre>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-title">
+    <span class="marker gold"></span>
+    Full reference
+  </div>
+  <div class="section-desc">
+    Parameters, the structure ID table and the biome legend also live at
+    <a href="https://www.mineseedfinder.com/documentation" target="_blank" rel="noopener">mineseedfinder.com/documentation</a>.
   </div>
 </div>
 
@@ -504,7 +512,7 @@ function resize(ta) {
   ta.style.height = "0";
   ta.style.height = ta.scrollHeight + "px";
 }
-document.querySelectorAll("#scan-payload, #crack-payload").forEach(ta => {
+document.querySelectorAll("#scan-payload").forEach(ta => {
   ta.addEventListener("input", () => resize(ta));
   resize(ta);
 });
@@ -551,22 +559,8 @@ document.querySelectorAll(".copy-btn").forEach((btn) => {
   });
 });
 
-wire("crack-go", "crack-out", async () => {
-  const res = await fetch("/seedcracker", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: document.getElementById("crack-payload").value,
-  });
-  return JSON.stringify(await res.json(), null, 2);
-});
-
 document.getElementById("scan-clear").addEventListener("click", () => {
   const out = document.getElementById("scan-out");
-  out.textContent = "";
-  out.hidden = true;
-});
-document.getElementById("crack-clear").addEventListener("click", () => {
-  const out = document.getElementById("crack-out");
   out.textContent = "";
   out.hidden = true;
 });
@@ -574,10 +568,10 @@ document.getElementById("crack-clear").addEventListener("click", () => {
 wire("scan-go", "scan-out", async () => {
   const p = JSON.parse(document.getElementById("scan-payload").value);
   const q = new URLSearchParams();
-  for (const k of ["seed", "x", "z", "radius", "max", "types", "mc"]) {
+  for (const k of ["seed", "x", "z", "radius", "max", "types", "mc", "version"]) {
     if (p[k] !== undefined) q.set(k, p[k]);
   }
-  const res = await fetch("/scan?" + q);
+  const res = await fetch("/GetStructures?" + q);
   return JSON.stringify(await res.json(), null, 2);
 });
 </script>
