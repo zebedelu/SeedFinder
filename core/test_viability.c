@@ -40,6 +40,12 @@ int main(void)
     /* bio invalido nunca e' viavel. */
     assert(!bedrockViableBiome(Village, -1));
 
+    /* Ancient City so' existe em deep_dark, que nao aparece no topo do mundo
+     * (por isso o gate de celula propria e' pulado em structureIsViable). */
+    assert(bedrockViableBiome(Ancient_City, deep_dark));
+    assert(!bedrockViableBiome(Ancient_City, frozen_peaks));
+    assert(!bedrockViableBiome(Ancient_City, plains));
+
     printf("bedrockViableBiome OK\n");
     return 0;
 }

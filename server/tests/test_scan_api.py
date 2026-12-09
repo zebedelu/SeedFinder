@@ -29,6 +29,7 @@ def main():
     test_path_fixed_wins()
     test_edition_dispatch()
     test_all_17_ids_java()
+    test_ancient_city_bedrock()
     test_negative_seed()
     test_stale_lib_503()
     test_post_get_parity()
@@ -89,6 +90,17 @@ def test_all_17_ids_java():
     r = get("/scan/java", seed="8675309", x="0", z="0",
             radius="50", max="20", types=ids)
     assert r.status_code == 200, (r.status_code, r.get_json())
+
+
+def test_ancient_city_bedrock():
+    """Regressao: o gate de celula propria (y=319) descartava toda Ancient City."""
+    r = get("/scan/bedrock", seed="8675309", x="0", z="0",
+            radius="500", max="5", types="13")
+    assert r.status_code == 200, (r.status_code, r.get_json())
+    res = r.get_json()["results"]
+    assert res, "bedrock ancient city scan returned no results"
+    assert all(s["name"] == "ancient_city" for s in res), res
+    assert res == sorted(res, key=lambda s: s["distance"]), res
 
 
 def test_negative_seed():

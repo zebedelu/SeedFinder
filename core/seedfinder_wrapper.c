@@ -95,6 +95,11 @@ int structureIsViable(int structureType, Generator *g, int x, int z)
 {
     if (!isViableBedrockStructurePos(structureType, g, x, z, 0))
         return 0;
+    /* Ancient City e' a unica estrutura cujo bioma valido (deep_dark) so'
+     * existe no subsolo: a amostra abaixo, no topo do mundo, nunca a aprova.
+     * O gate acima ja' checa o bioma na altura da estrutura (variant y). */
+    if (structureType == Ancient_City)
+        return 1;
     int bio = bedrockOwnCellBiome(g, x, z);
     return bedrockViableBiome(structureType, bio);
 }
